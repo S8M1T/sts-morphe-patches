@@ -15,17 +15,11 @@ Or download the `.mpp` bundle from [Releases](https://github.com/S8M1T/sts-morph
 ## Patches
 
 <!-- PATCHES_START -->
+> **[v1.0.0](https://github.com/S8M1T/sts-morphe-patches/releases/tag/v1.0.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**7 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
-| Patch | Default | Description |
-|---|---|---|
-| **Complete offline mode** | On | Removes Google Play Games, Play Store licensing, and network permissions/components so the game runs 100% offline with zero startup delay. |
-| **Remove PDALIFE bloat** | On | Deletes unused PDALIFE native library, asset payloads, and `com.android.support` mod-menu classes. |
-| **Custom save file location** | On | Redirects saves, preferences, and run history to a user-accessible folder (default: `Documents/SlayTheSpire`) instead of restricted `Android/data` storage. Supports `media` (`Android/media/com.humble.SlayTheSpire`) and `internal`, plus automatic one-time migration. |
-| **Offline Daily Climb** | On | Fixes Daily Climb offline by using the device UTC clock (or an optional `YYYY-MM-DD` date override) instead of querying AWS. |
-| **Enable split-screen / multi-window** | On | Enables `android:resizeableActivity` in the manifest and stops `Dialog.disableMultiWin()` from disabling system multi-window (optionally unlocks screen orientation). |
-| **Extend text & seed input length** | On | Raises the 32-character cap on Android text entry dialogs (default: 128 characters, configurable 1–1024). |
-| **Forward BetaLog to Logcat** | Off | Routes `BetaLogging.BetaLog(tag, message)` to `android.util.Log.d` for `adb logcat` diagnostics. |
-
+| # | App | Patches | Version | Package |
+|---|---|---|---|---|
+| 1 | [**Slay the Spire**](PATCHES.md#slay-the-spire-comhumbleslaythespire) | 7 | `2.6.1` | [`com.humble.SlayTheSpire`](https://play.google.com/store/apps/details?id=com.humble.SlayTheSpire) |
 <!-- PATCHES_END -->
 
 ## Building locally
