@@ -10,17 +10,16 @@ plugins {
     alias(libs.plugins.animalsniffer)
 }
 
-group = "app.template"
+group = "com.stsmorphe"
 
 patches {
-    // TODO: Update this section with your project details.
     about {
-        name = "UserXYZ Patches"
-        description = "Patches for apps I like"
-        source = "git@github.com:UserXYZ/morphe-patches.git"
-        author = "Awesome dev"
-        contact = "na"
-        website = "na"
+        name = "StS Patches"
+        description = "Patches for Slay the Spire (com.humble.SlayTheSpire v2.6.1) for use with Morphe"
+        source = "https://github.com/S8M1T/sts-morphe-patches"
+        author = "S8M1T"
+        contact = "https://github.com/S8M1T/sts-morphe-patches/issues"
+        website = "https://github.com/S8M1T/sts-morphe-patches"
         license = "GPLv3"
     }
 }
