@@ -21,6 +21,7 @@ private val META_KEYS = setOf(
     "com.stsmorphe.save_path",
     "com.stsmorphe.migrate_existing",
     "com.stsmorphe.prompt_on_launch",
+    "com.stsmorphe.decode_pc_saves",
 )
 
 @Suppress("unused")
@@ -54,6 +55,13 @@ val customSaveLocationPatch = patch(
         default = false,
         title = "Always show folder dialog on launch",
         description = "Shows the system save folder dialog every launch instead of only when storage permission is missing.",
+    )
+
+    val decodePcSaves by booleanOption(
+        key = "decode-pc-saves",
+        default = true,
+        title = "Auto-decode PC saves",
+        description = "Automatically converts PC Base64/XOR .autosave files to plain JSON on launch so mid-run PC saves resume cleanly.",
     )
 
     execute {
@@ -95,6 +103,10 @@ val customSaveLocationPatch = patch(
             application.appendChild("meta-data") {
                 setAttribute("android:name", "com.stsmorphe.prompt_on_launch")
                 setAttribute("android:value", (promptOnLaunch == true).toString())
+            }
+            application.appendChild("meta-data") {
+                setAttribute("android:name", "com.stsmorphe.decode_pc_saves")
+                setAttribute("android:value", (decodePcSaves != false).toString())
             }
 
             val gameActivity = application.children("activity").firstOrNull { element ->

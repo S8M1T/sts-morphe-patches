@@ -11,10 +11,12 @@ import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.util.Log;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.Base64;
 
 /**
  * Resolves, validates, and migrates custom external save directories passed through
@@ -24,6 +26,7 @@ public final class SaveLocationHelper {
     public static final String META_SAVE_PATH = "com.stsmorphe.save_path";
     public static final String META_MIGRATE_EXISTING = "com.stsmorphe.migrate_existing";
     public static final String META_PROMPT_ON_LAUNCH = "com.stsmorphe.prompt_on_launch";
+    public static final String META_DECODE_PC_SAVES = "com.stsmorphe.decode_pc_saves";
     public static final String DEFAULT_RELATIVE_PATH = "Documents/SlayTheSpire";
 
     private static final String TAG = "StsSaveLocation";
@@ -31,6 +34,8 @@ public final class SaveLocationHelper {
     private static final String KEY_CUSTOM_PATH_OVERRIDE = "custom_save_path";
     private static final String KEY_MIGRATED_DONE = "legacy_migrated_once";
     private static final String PROBE_FILE_NAME = ".sts_write_probe";
+    private static final byte[] PC_SAVE_XOR_KEY = new byte[]{'k', 'e', 'y'};
+    private static final int MAX_SAVE_FILE_BYTES = 4 * 1024 * 1024;
 
     private SaveLocationHelper() {
     }
@@ -76,6 +81,215 @@ public final class SaveLocationHelper {
     public static boolean isPromptOnLaunchEnabled(Context context) {
         Bundle meta = getAppMetaData(context);
         return meta != null && meta.getBoolean(META_PROMPT_ON_LAUNCH, false);
+    }
+
+    public static boolean isDecodePcSavesEnabled(Context context) {
+        Bundle meta = getAppMetaData(context);
+        return meta == null || meta.getBoolean(META_DECODE_PC_SAVES, true);
+    }
+
+    /**
+     * Converts any PC-obfuscated (Base64 + XOR "key") {@code .autosave} files in {@code saves/}
+     * to plain JSON so Android's native loader does not treat them as corrupted and delete them.
+     */
+    public static int decodePcSavesIfNeeded(Context context) {
+        return decodePcSavesIfNeeded(context, resolveWritableSaveDir(context));
+    }
+
+    public static int decodePcSavesIfNeeded(Context context, File saveRoot) {
+        if (context != null && !isDecodePcSavesEnabled(context)) {
+            return 0;
+        }
+        return decodePcSavesInRoot(saveRoot);
+    }
+
+    public static int decodePcSavesInRoot(File saveRoot) {
+        if (saveRoot == null || !saveRoot.isDirectory()) {
+            return 0;
+        }
+        File savesDir = new File(saveRoot, "saves");
+        if (!savesDir.isDirectory()) {
+            return 0;
+        }
+        File[] entries = savesDir.listFiles();
+        if (entries == null) {
+            return 0;
+        }
+
+        int decodedCount = 0;
+        for (File entry : entries) {
+            if (isEligibleAutosaveFile(entry) && decodeSinglePcSaveFile(entry)) {
+                decodedCount++;
+            }
+        }
+        return decodedCount;
+    }
+
+    /**
+     * Decodes a PC Base64 + repeating XOR {@code "key"} save payload into plain JSON bytes,
+     * returning {@code null} if the payload is not valid obfuscated JSON.
+     */
+    public static byte[] decodeObfuscatedSaveBytes(byte[] raw) {
+        if (raw == null || raw.length == 0 || startsWithJsonBrace(raw)) {
+            return null;
+        }
+
+        int start = skipUtf8Bom(raw);
+        ByteArrayOutputStream base64Buffer = new ByteArrayOutputStream(raw.length - start);
+        for (int i = start; i < raw.length; i++) {
+            int b = raw[i] & 0xFF;
+            if (b > 0x20) {
+                base64Buffer.write(b);
+            }
+        }
+        byte[] cleanBase64 = base64Buffer.toByteArray();
+        if (cleanBase64.length == 0) {
+            return null;
+        }
+
+        byte[] decoded;
+        try {
+            decoded = Base64.getDecoder().decode(cleanBase64);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        if (decoded.length == 0) {
+            return null;
+        }
+
+        for (int i = 0; i < decoded.length; i++) {
+            decoded[i] = (byte) (decoded[i] ^ PC_SAVE_XOR_KEY[i % PC_SAVE_XOR_KEY.length]);
+        }
+        return looksLikeJsonObject(decoded) ? decoded : null;
+    }
+
+    private static boolean isEligibleAutosaveFile(File file) {
+        if (file == null || !file.isFile()) {
+            return false;
+        }
+        String name = file.getName();
+        return !name.startsWith(".")
+                && !name.endsWith(".tmp")
+                && !name.contains("sync-conflict")
+                && name.endsWith(".autosave");
+    }
+
+    private static boolean decodeSinglePcSaveFile(File file) {
+        long len = file.length();
+        if (len <= 0 || len > MAX_SAVE_FILE_BYTES) {
+            return false;
+        }
+
+        byte[] raw = readFileBytes(file, (int) len);
+        if (raw == null || startsWithJsonBrace(raw)) {
+            return false;
+        }
+
+        byte[] decoded = decodeObfuscatedSaveBytes(raw);
+        if (decoded == null) {
+            Log.w(TAG, "Skipped non-JSON autosave that did not decode as PC format: " + file.getName());
+            return false;
+        }
+
+        if (!writeDecodedSaveAtomically(file, decoded)) {
+            return false;
+        }
+        Log.i(TAG, "Decoded PC autosave to plain JSON: " + file.getName());
+        return true;
+    }
+
+    private static byte[] readFileBytes(File file, int expectedLen) {
+        byte[] data = new byte[expectedLen];
+        try (FileInputStream in = new FileInputStream(file)) {
+            int offset = 0;
+            while (offset < expectedLen) {
+                int read = in.read(data, offset, expectedLen - offset);
+                if (read == -1) {
+                    break;
+                }
+                offset += read;
+            }
+            if (offset == expectedLen) {
+                return data;
+            }
+            byte[] trimmed = new byte[offset];
+            System.arraycopy(data, 0, trimmed, 0, offset);
+            return trimmed;
+        } catch (IOException | SecurityException e) {
+            Log.w(TAG, "Failed reading autosave: " + file.getAbsolutePath(), e);
+            return null;
+        }
+    }
+
+    private static boolean writeDecodedSaveAtomically(File target, byte[] bytes) {
+        File parent = target.getParentFile();
+        if (parent == null) {
+            return false;
+        }
+        long targetModified = Math.max(System.currentTimeMillis(), target.lastModified() + 1000L);
+        File tmp = new File(parent, "." + target.getName() + ".stsmorphe.tmp");
+        try {
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(bytes);
+                out.flush();
+                out.getFD().sync();
+            }
+            if (!tmp.renameTo(target)) {
+                try (FileOutputStream out = new FileOutputStream(target)) {
+                    out.write(bytes);
+                    out.flush();
+                    out.getFD().sync();
+                }
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
+            //noinspection ResultOfMethodCallIgnored
+            target.setLastModified(targetModified);
+            return true;
+        } catch (IOException | SecurityException e) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            Log.w(TAG, "Failed writing decoded autosave: " + target.getAbsolutePath(), e);
+            return false;
+        }
+    }
+
+    private static boolean startsWithJsonBrace(byte[] bytes) {
+        int i = skipUtf8Bom(bytes);
+        while (i < bytes.length && (bytes[i] & 0xFF) <= 0x20) {
+            i++;
+        }
+        return i < bytes.length && bytes[i] == '{';
+    }
+
+    private static boolean looksLikeJsonObject(byte[] bytes) {
+        int start = skipUtf8Bom(bytes);
+        while (start < bytes.length && (bytes[start] & 0xFF) <= 0x20) {
+            start++;
+        }
+        int end = bytes.length - 1;
+        while (end >= start && (bytes[end] & 0xFF) <= 0x20) {
+            end--;
+        }
+        if (start >= end || bytes[start] != '{' || bytes[end] != '}') {
+            return false;
+        }
+        for (int i = start; i <= end; i++) {
+            if (bytes[i] == 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int skipUtf8Bom(byte[] bytes) {
+        if (bytes.length >= 3
+                && (bytes[0] & 0xFF) == 0xEF
+                && (bytes[1] & 0xFF) == 0xBB
+                && (bytes[2] & 0xFF) == 0xBF) {
+            return 3;
+        }
+        return 0;
     }
 
     public static File getAppMediaSaveDir(Context context) {

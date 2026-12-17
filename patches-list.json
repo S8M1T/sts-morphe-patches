@@ -95,6 +95,15 @@
           "type": "kotlin.Boolean",
           "default": false,
           "values": null
+        },
+        {
+          "key": "decode-pc-saves",
+          "title": "Auto-decode PC saves",
+          "description": "Automatically converts PC Base64/XOR .autosave files to plain JSON on launch so mid-run PC saves resume cleanly.",
+          "required": false,
+          "type": "kotlin.Boolean",
+          "default": true,
+          "values": null
         }
       ]
     },
